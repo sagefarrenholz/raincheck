@@ -1,0 +1,27 @@
+{
+  "name": "raincheck",
+  "packageManager": "yarn@4.13.0",
+  "scripts": {
+    "generate-profile-types": "json2ts -i ../../spec/profile-spec.json -o src/raincheck-profile.d.ts"
+  },
+  "dependencies": {
+    "debug": "^4.4.3",
+    "ioredis": "^5.10.1",
+    "yaml": "^2.8.3"
+  },
+  "devDependencies": {
+    "@types/debug": "^4.1.13",
+    "json-schema-to-typescript": "^15.0.4"
+  },
+  "optionalDependencies": {
+    "axios": "^1.13.6"
+  },
+  "peerDependencies": {
+    "axios": "*"
+  },
+  "peerDependenciesMeta": {
+    "axios": {
+      "optional": true
+    }
+  }
+}

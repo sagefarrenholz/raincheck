@@ -1,0 +1,471 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://raincheck.dev/profile-spec/v1",
+    "title": "Raincheck Profile",
+    "description": "Defines how an API enforces rate limits for coordination across services",
+    "type": "object",
+    "required": [
+        "name",
+        "specVersion",
+        "matching",
+        "coordinationKey",
+        "dimensions",
+        "profileVersion"
+    ],
+    "additionalProperties": false,
+
+    "properties": {
+        "name": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]*$",
+            "description": "Unique profile identifier, lowercase with hyphens"
+        },
+
+        "description": {
+            "type": "string",
+            "description": "Human readable description of the API and its rate limits"
+        },
+
+        "specVersion": {
+            "type": "integer",
+            "const": 1,
+            "description": "Profile spec version for forward compatibility"
+        },
+
+        "profileVersion": {
+            "type": "integer",
+            "description": "Profile version for forward compatibility"
+        },
+
+        "apiVersion": {
+            "type": ["string", "null"],
+            "description": "The API version this profile tracks, if the API is versioned. e.g. 2026-01 for Shopify, v1 for OpenAI"
+        },
+
+        "matching": {
+            "type": "object",
+            "required": ["hosts"],
+            "additionalProperties": false,
+            "description": "Rules for identifying which requests belong to this profile",
+            "properties": {
+                "hosts": {
+                    "type": "array",
+                    "items": { "type": "string" },
+                    "minItems": 1,
+                    "description": "Host patterns to match. Supports wildcards like *.myshopify.com"
+                },
+                "paths": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "include": {
+                            "type": "array",
+                            "items": { "type": "string" },
+                            "description": "Path patterns to include. Supports * wildcards"
+                        },
+                        "exclude": {
+                            "type": "array",
+                            "items": { "type": "string" },
+                            "description": "Path patterns to exclude from matching"
+                        }
+                    }
+                },
+                "methods": {
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "enum": [
+                            "GET",
+                            "POST",
+                            "PUT",
+                            "PATCH",
+                            "DELETE",
+                            "HEAD",
+                            "OPTIONS"
+                        ]
+                    },
+                    "description": "HTTP methods to match. If omitted, all methods match"
+                }
+            }
+        },
+
+        "coordinationKey": {
+            "type": "array",
+            "items": { "$ref": "#/$defs/coordinationKeyPart" },
+            "minItems": 1,
+            "description": "How to scope the rate limit bucket. Multiple parts are joined with colons"
+        },
+
+        "dimensions": {
+            "type": "object",
+            "additionalProperties": { "$ref": "#/$defs/dimension" },
+            "minProperties": 1,
+            "description": "Independent rate limit axes. A request must have budget in ALL dimensions"
+        },
+
+        "cost": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "How much budget each request consumes per dimension",
+            "properties": {
+                "static": {
+                    "type": "object",
+                    "additionalProperties": { "type": "number" },
+                    "description": "Fixed cost per request. Use for simple request-counting APIs"
+                },
+                "dynamic": {
+                    "type": "array",
+                    "items": { "type": "string" },
+                    "description": "Dimensions that need runtime cost calculation via hooks"
+                },
+                "estimated": {
+                    "type": "object",
+                    "additionalProperties": { "type": "number" },
+                    "description": "Fallback estimates for dynamic dimensions when hooks unavailable"
+                }
+            }
+        },
+
+        "response": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "How to read rate limit state from API responses",
+            "properties": {
+                "headers": {
+                    "type": "object",
+                    "additionalProperties": { "$ref": "#/$defs/headerMapping" },
+                    "description": "Maps dimensions to response headers containing rate limit state"
+                },
+                "body": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "hooks": {
+                            "type": "array",
+                            "items": {
+                                "type": "string",
+                                "enum": ["parseCost", "parseState"]
+                            },
+                            "description": "Which response body parsing hooksnare needed"
+                        }
+                    }
+                },
+                "signals": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "rateLimited": {
+                            "oneOf": [
+                                { "type": "integer" },
+                                {
+                                    "type": "array",
+                                    "items": { "type": "integer" }
+                                }
+                            ],
+                            "description": "HTTP status code(s) that indicate rate limiting. Usually 429"
+                        },
+                        "retryAfter": {
+                            "type": "string",
+                            "description": "Header name containing retry delay. Usually retry-after"
+                        }
+                    }
+                }
+            }
+        },
+
+        "hooks": {
+            "type": "array",
+            "items": {
+                "type": "string",
+                "enum": ["estimateCost", "parseCost", "parseState"]
+            },
+            "description": "Code hooks that must be implemented per language client"
+        },
+
+        "sharedGroups": {
+            "type": "object",
+            "additionalProperties": {
+                "type": "array",
+                "items": { "type": "string" }
+            },
+            "description": "Models or resources that share a rate limit pool"
+        },
+
+        "tierDefaults": {
+            "type": "object",
+            "additionalProperties": {
+                "$ref": "#/$defs/tierConfig"
+            },
+            "description": "Known rate limits per plan or tier. Used before auto-discovery"
+        },
+
+        "retry": {
+            "$ref": "#/$defs/retryConfig",
+            "description": "How to handle 429 responses from this API"
+        },
+
+        "metadata": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "docsUrl": {
+                    "type": ["string", "null"],
+                    "format": "uri",
+                    "description": "Link to official rate limit documentation"
+                },
+                "author": {
+                    "type": "string",
+                    "description": "Who contributed this profile"
+                },
+                "lastVerified": {
+                    "type": "string",
+                    "format": "date",
+                    "description": "When this profile was last verified against the real API"
+                },
+                "tags": {
+                    "type": "array",
+                    "items": { "type": "string" },
+                    "description": "Categorization tags"
+                }
+            }
+        }
+    },
+
+    "$defs": {
+        "coordinationKeyPart": {
+            "type": "object",
+            "required": ["strategy"],
+            "additionalProperties": false,
+            "properties": {
+                "strategy": {
+                    "type": "string",
+                    "enum": ["static", "hostname", "header", "path"],
+                    "description": "How to derive this part of the coordination key"
+                },
+                "headerName": {
+                    "type": "string",
+                    "description": "Request header to extract. Only for strategy: header"
+                },
+                "pathSegment": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Zero-indexed URL path segment to extract. Only for strategy: path"
+                }
+            },
+            "allOf": [
+                {
+                    "if": {
+                        "properties": { "strategy": { "const": "header" } }
+                    },
+                    "then": { "required": ["headerName"] }
+                },
+                {
+                    "if": { "properties": { "strategy": { "const": "path" } } },
+                    "then": { "required": ["pathSegment"] }
+                }
+            ]
+        },
+
+        "dimension": {
+            "type": "object",
+            "required": ["strategy"],
+            "additionalProperties": false,
+            "properties": {
+                "strategy": {
+                    "type": "string",
+                    "enum": [
+                        "leaky-bucket",
+                        "sliding-window",
+                        "fixed-window",
+                        "token-bucket",
+                        "adaptive"
+                    ],
+                    "description": "Rate limiting algorithm used for this dimension"
+                },
+                "window": {
+                    "type": "string",
+                    "pattern": "^\\d+(s|m|h|d)$",
+                    "description": "Time window duration. For sliding-window and fixed-window only"
+                },
+                "bucket": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "capacity": {
+                            "type": "number",
+                            "exclusiveMinimum": 0,
+                            "description": "Maximum bucket capacity"
+                        },
+                        "rate": {
+                            "type": "number",
+                            "exclusiveMinimum": 0,
+                            "description": "Drain or fill rate per second"
+                        }
+                    },
+                    "required": ["capacity", "rate"],
+                    "description": "Bucket config. For leaky-bucket and token-bucket only"
+                },
+                "adaptive": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "initial": {
+                            "type": "object",
+                            "required": ["limit", "window"],
+                            "properties": {
+                                "limit": { "type": "number" },
+                                "window": {
+                                    "type": "string",
+                                    "pattern": "^\\d+(s|m|h|d)$"
+                                }
+                            }
+                        },
+                        "backoffFactor": {
+                            "type": "number",
+                            "exclusiveMinimum": 0,
+                            "maximum": 1,
+                            "description": "Multiplier to reduce limit after 429. e.g. 0.8 = reduce by 20%"
+                        },
+                        "growthFactor": {
+                            "type": "number",
+                            "minimum": 1,
+                            "description": "Multiplier to increase limit when no 429s. e.g. 1.05 = grow 5%"
+                        },
+                        "adjustInterval": {
+                            "type": "string",
+                            "pattern": "^\\d+(s|m|h|d)$",
+                            "description": "Minimum time between limit adjustments"
+                        },
+                        "detectWindow": {
+                            "type": "boolean",
+                            "description": "Whether to attempt to detect the time window from 429 patterns"
+                        }
+                    },
+                    "description": "Config for adaptive strategy on opaque APIs"
+                }
+            },
+            "allOf": [
+                {
+                    "if": {
+                        "properties": {
+                            "strategy": {
+                                "enum": ["sliding-window", "fixed-window"]
+                            }
+                        }
+                    },
+                    "then": { "required": ["window"] }
+                },
+                {
+                    "if": {
+                        "properties": {
+                            "strategy": {
+                                "enum": ["leaky-bucket", "token-bucket"]
+                            }
+                        }
+                    },
+                    "then": { "required": ["bucket"] }
+                },
+                {
+                    "if": {
+                        "properties": { "strategy": { "const": "adaptive" } }
+                    },
+                    "then": { "required": ["adaptive"] }
+                }
+            ]
+        },
+
+        "headerMapping": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "state": {
+                    "type": "string",
+                    "description": "Single header containing combined state. e.g. x-shopify-shop-api-call-limit"
+                },
+                "format": {
+                    "type": "string",
+                    "enum": [
+                        "used/total",
+                        "remaining/total",
+                        "remaining",
+                        "limit"
+                    ],
+                    "description": "How to parse the state header value"
+                },
+                "limit": {
+                    "type": "string",
+                    "description": "Header containing the maximum limit"
+                },
+                "remaining": {
+                    "type": "string",
+                    "description": "Header containing remaining budget"
+                },
+                "reset": {
+                    "type": "string",
+                    "description": "Header containing reset time"
+                },
+                "resetFormat": {
+                    "type": "string",
+                    "enum": [
+                        "reset-seconds",
+                        "reset-timestamp",
+                        "reset-duration"
+                    ],
+                    "description": "How to parse the reset header value"
+                }
+            }
+        },
+
+        "tierConfig": {
+            "type": "object",
+            "additionalProperties": {
+                "oneOf": [
+                    { "type": "number" },
+                    {
+                        "type": "object",
+                        "properties": {
+                            "capacity": { "type": "number" },
+                            "rate": { "type": "number" }
+                        }
+                    }
+                ]
+            },
+            "description": "Rate limits for a specific tier. Keys are dimension names"
+        },
+
+        "retryConfig": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "enabled": {
+                    "type": "boolean",
+                    "default": true
+                },
+                "maxAttempts": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "default": 3
+                },
+                "backoff": {
+                    "type": "string",
+                    "enum": ["exponential", "linear", "fixed"],
+                    "default": "exponential"
+                },
+                "baseDelay": {
+                    "type": "string",
+                    "pattern": "^\\d+(ms|s|m)$",
+                    "default": "1s"
+                },
+                "maxDelay": {
+                    "type": "string",
+                    "pattern": "^\\d+(ms|s|m)$",
+                    "default": "30s"
+                },
+                "respectRetryAfter": {
+                    "type": "boolean",
+                    "default": true
+                }
+            }
+        }
+    }
+}

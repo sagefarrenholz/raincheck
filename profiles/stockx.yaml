@@ -1,0 +1,38 @@
+# yaml-language-server: $schema=../spec/profile-spec.json
+name: stockx
+apiVersion: "2.0.0"
+profileVersion: 1
+specVersion: 1
+
+matching:
+  hosts:
+    - api.stockx.com
+
+coordinationKey:
+  - strategy: header
+    headerName: x-api-key
+
+dimensions:
+  rps:
+    strategy: "fixed-window"
+    window: 1s
+  rpd:
+    strategy: "fixed-window"
+    window: 1d
+
+tierDefaults:
+  default:
+    rps: 1
+    rpd: 25000
+
+response:
+  signals:
+    rateLimited: 429
+
+metadata:
+  author: raincheck
+  docsUrl: https://developer.stockx.com/portal/api-introduction
+  lastVerified: "2026-03-21"
+  tags:
+    - "ecommerce"
+    - "sneakers"
