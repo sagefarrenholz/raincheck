@@ -1,0 +1,29 @@
+{
+  "$schema": "https://raw.githubusercontent.com/LuaLS/vscode-lua/master/setting/schema.json",
+  "runtime.version": "Lua 5.1",
+  "runtime.builtin": {
+    "io": "disable",
+    "os": "disable",
+    "coroutine": "disable",
+    "debug": "disable"
+  },
+  "diagnostics.globals": [
+    "redis",
+    "KEYS",
+    "ARGV",
+    "cjson",
+    "cmsgpack",
+    "struct",
+    "bit",
+    "server"
+  ],
+  "diagnostics.disable": [
+    "lowercase-global",
+    "duplicate-doc-field",
+    "duplicate-doc-alias"
+  ],
+  "workspace.ignoreDir": ["**/node_modules"],
+  "workspace.library": [".types"],
+  "workspace.checkThirdParty": false,
+  "format.enable": true
+}

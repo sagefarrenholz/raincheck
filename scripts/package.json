@@ -1,0 +1,10 @@
+{
+  "name": "scripts",
+  "packageManager": "yarn@4.4.1",
+  "scripts": {
+    "build": "luabundler bundle src/lib/raincheck.lua -p \"src/?.lua\" -o dist/raincheck.lua"
+  },
+  "devDependencies": {
+    "luabundler": "^1.2.3"
+  }
+}
