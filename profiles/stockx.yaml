@@ -24,6 +24,12 @@ tierDefaults:
   default:
     rps: 1
     rpd: 25000
+  level2:
+    rps: 3
+    rpd: 100000
+  level3:
+    rps: 10
+    rpd: 750000
 
 response:
   signals:
