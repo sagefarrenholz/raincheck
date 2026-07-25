@@ -1,4 +1,4 @@
-local DEFAULT_LEASE_DURATION_MS = require("scripts.src.shared.contants").DEFAULT_LEASE_DURATION_MS;
+local DEFAULT_LEASE_DURATION_MS = require("shared.constants").DEFAULT_LEASE_DURATION_MS;
 
 -- Rolls up a hset into a table
 ---@param key string

@@ -1,10 +1,18 @@
 {
   "name": "scripts",
+  "type": "module",
   "packageManager": "yarn@4.4.1",
   "scripts": {
-    "build": "luabundler bundle src/lib/raincheck.lua -p \"src/?.lua\" -o dist/raincheck.lua"
+    "build": "luabundler bundle src/lib/raincheck.lua -p \"src/?.lua\" -o dist/raincheck.lua",
+    "test": "yarn run vitest run tests/"
   },
   "devDependencies": {
-    "luabundler": "^1.2.3"
+    "luabundler": "^1.2.3",
+    "redis": "^6.1.0",
+    "typescript": "^7.0.2",
+    "vitest": "^4.1.10"
+  },
+  "dependencies": {
+    "@types/node": "^26.1.1"
   }
 }

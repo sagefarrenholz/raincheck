@@ -19,8 +19,7 @@
 ---@field default_dimension_strategy_config table<string, StrategyConfig>
 
 ---@class Context
----@field bucket_id string -- Overall id for the bucket, used to namespace all keys
----@field dimensions_key string -- hset key for dimensions
+---@field bucket_key string -- bucket key used for hset containing dimensions and current strategy config
 ---@field queue_keys string[] -- zseet keys for the working queues
 ---@field leases_key string -- zset key for the working leases
 ---@field signal_key string -- key for the working signal

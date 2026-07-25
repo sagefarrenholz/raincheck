@@ -1,15 +1,13 @@
-local bucket = require("helpers.bucket");
 local context = require("helpers.context");
-local strategy = require("helpers.strategies.strategy");
 local coordinate = require("helpers.coordinator")
+local bucket = require("helpers.bucket")
 
 -- Attempt to acquire tokens (cost) from each dimension
 -- If any dimension is unable to acquire tokens, a waiting position is added to the respective lane (queue)
----@param keys string[] (dimensions_key, leases_key, signal_key, tickets_key, priorities_key, queue_keys, queue_counter_keys...)
----@param args string[] (bucket_id,now, raincheck_config, tid, cost?, priority?)
+---@param keys string[] (bucket_key, leases_key, signal_key, tickets_key, priorities_key, queue_keys, queue_counter_keys...)
+---@param args string[] (now, raincheck_config, tid, cost?, priority?)
 local function acquire(keys, args)
-    local ctx = context.init(keys, args);              -- create the context for the request
-    local bucket_instance = bucket.get_or_create(ctx); -- get the bucket for the key
+    local ctx = context.init(keys, args); -- create the context for the request
 
     -- The id the user is giving for this fresh ticket
     ---@type string
@@ -23,7 +21,7 @@ local function acquire(keys, args)
     ---@type string | nil
     local priority = args[5];
 
-    return coordinate.coordinate(ctx, bucket_instance, tid, priority, cost);
+    return coordinate.coordinate(ctx, tid, priority, cost);
 end
 
 -- Runs the same initial logic as acquire, but rather than enqueuing at the back
@@ -31,14 +29,13 @@ end
 ---@param keys string[] (bucket_key, leases_key, signal_key, tickets_key, priorities_key, queue_keys, queue_counter_keys...)
 ---@param args string[] (now, raincheck_config, tid)
 local function resume(keys, args)
-    local ctx = context.init(keys, args);              -- create the context for the request
-    local bucket_instance = bucket.get_or_create(ctx); -- get the bucket for the key
+    local ctx = context.init(keys, args); -- create the context for the request
 
     --- If a tid is passed, the invoker is attempting to acquire a specific ticket
-    ---@type string | nil;
+    ---@type string;
     local tid = args[3];
 
-    return coordinate.coordinate(ctx, bucket_instance, tid);
+    return coordinate.coordinate(ctx, tid);
 end
 
 -- Manually register an identity (e.g. an api-key, api account, etc) and its associated rate limit tier
@@ -46,15 +43,42 @@ end
 ---@param args string[] (strategy_config)
 local function identify(keys, args)
     local bucket_key = keys[1];
-    local strategy_config = cjson.decode(args[1]);
-    redis.call("HSET", bucket_key, "strategy", cjson.encode(strategy_config));
+    local strategy_config = args[1];
+    redis.call("HSET", bucket_key, "strategy", strategy_config);
 end
 
+-- For analytics / debugging
 -- Fetch the bucket state for given key
----@param keys string[] (bucket_key)
----@return Bucket
-local function fetch(keys)
+---@param keys string[] (dimensions_key, leases_key, signal_key, tickets_key, priorities_key, queue_keys, queue_counter_keys...)
+local function fetch(keys, args)
+    local ctx = context.init(keys, args); -- create the context for the request
+    local dimensions = bucket.get_dimensions(ctx);
+    local priorities_high_to_low = bucket.get_priorities_rev(ctx);
+    local leases = bucket.get_leases(ctx);
+    local tickets = bucket.get_tickets(ctx);
+    local strategy_config = bucket.bucket_get_strategy_config(ctx);
 
+    local queues = {}
+    for _, next_priority in ipairs(priorities_high_to_low) do
+        local queue_key = bucket.build_queue_key(ctx.bucket_key, next_priority);
+        local queue_counter_key = bucket.build_queue_counter_key(ctx.bucket_key, next_priority);
+        -- sorted oldest (lowest score) to newest (highest score)
+        local queue = redis.call("ZRANGE", queue_key, 0, -1);
+        local queue_counter = redis.call("GET", queue_counter_key);
+        queues[next_priority] = {
+            queue = queue,
+            queue_counter = queue_counter
+        }
+    end
+
+    return {
+        dimensions = dimensions,
+        priorities_high_to_low = priorities_high_to_low,
+        leases = leases,
+        tickets = tickets,
+        strategy_config = strategy_config,
+        queues = queues
+    }
 end
 
 redis.register_function("acquire", acquire);

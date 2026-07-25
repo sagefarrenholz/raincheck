@@ -1,7 +1,7 @@
 ---@param args string[]
 ---@return Context
 local function context_init(keys, args)
-    local dimensions_key = keys[1];
+    local bucket_key = keys[1];
     local leases_key = keys[2];
     local signal_key = keys[3];
     local tickets_key = keys[4];
@@ -16,15 +16,13 @@ local function context_init(keys, args)
         queue_counter_keys[#queue_counter_keys + 1] = keys[i + 1];
     end
 
-    local bucket_id = args[1]; -- Overall id for the bucket, used to namespace all keys
-    local now = args[2];       -- current timestamp in milliseconds since epoch
-    local config = args[1];    -- raincheck config
+    local now = args[1];    -- current timestamp in milliseconds since epoch
+    local config = args[2]; -- raincheck config
 
     return {
-        bucket_id = bucket_id,
         now = tonumber(now),
         config = cjson.decode(config),
-        dimensions_key = dimensions_key,
+        bucket_key = bucket_key,
         queue_keys = queue_keys,
         queue_counter_keys = queue_counter_keys,
         leases_key = leases_key,

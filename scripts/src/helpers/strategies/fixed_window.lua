@@ -59,7 +59,7 @@ end
 local function fixed_window_save_state(ctx, dimension, state)
     local count_key = dimension .. ":count";
     local window_id_key = dimension .. ":window_id";
-    redis.call("HSET", ctx.dimensions_key, count_key, state.count, window_id_key, state.window_id);
+    redis.call("HSET", ctx.bucket_key, count_key, state.count, window_id_key, state.window_id);
 end
 
 ---@type StrategyHandler

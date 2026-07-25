@@ -6,13 +6,6 @@ local strategy = require("helpers.strategies.strategy");
 ---@alias Leases table<string, number> -- Maps from tid to expiration timestamp in milliseconds since epoch
 ---@alias Tickets table<string, Ticket> -- Maps from tid to ticket data
 
----@class Bucket
----@field priority_config PriorityConfig
----@field dimensions Dimensions
--- -@field lanes Lanes
--- -@field leases Leases
--- -@field tickets Tickets
-
 -- Builds a queue key / lane key
 ---@param bucket_key string
 ---@param queue_name string
@@ -37,55 +30,20 @@ local function bucket_build_ticket_signal_key(bucket_key, tid)
 end
 
 ---@param ctx Context
----@return Bucket
-local function bucket_init(ctx)
-    ---@type Dimensions
-    local dimensions = {};
-    for dimension, config in pairs(ctx.config.default_dimension_strategy_config) do
-        local strategy_name = config.strategy;
-        -- disable param type mismatch because we know the strategy name is a valid strategy
-        ---@diagnostic disable-next-line: param-type-mismatch
-        local strategy_handler = strategy.get_handler(strategy_name);
-        dimensions[dimension] = strategy_handler.refill(ctx, config);
-    end
-
-    -- By default, queues are assigned priorities in the order they are defined
-    ---@type PriorityConfig
-    local priority_config = {};
-    ---@type Lanes
-    local lanes = {};
-    for i, queue in ipairs(ctx.queue_keys) do
-        priority_config[queue] = i;
-        -- should this  load the zsets?
-        lanes[queue] = {}
-    end
-
-    ---@type Bucket
-    local bucket = {
-        priority_config = priority_config,
-        dimensions = dimensions,
-        lanes = lanes,
-        leases = {},
-        tickets = {}
-    };
-    return bucket;
-end
-
----@param ctx Context
 ---@return Dimensions
 local function bucket_get_dimensions(ctx)
     local dimension_strategy_config = ctx.config.default_dimension_strategy_config;
     local dimensions = {};
+    local bucket = util.hgetall_table(ctx.bucket_key);
     for dimension, config in pairs(dimension_strategy_config) do
         local strategy_name = config.strategy;
         -- disable param type mismatch because we know the strategy name is a valid strategy
         ---@diagnostic disable-next-line: param-type-mismatch
         local strategy_handler = strategy.get_handler(strategy_name);
-        dimensions[dimension] = strategy_handler.from_table(ctx, dimension, raw_bucket);
+        dimensions[dimension] = strategy_handler.from_table(ctx, dimension, bucket);
     end
     return dimensions;
 end
-
 
 ---@param ctx Context
 ---@return Leases
@@ -163,15 +121,35 @@ local function bucket_get_priorities(ctx)
 end
 
 ---@param ctx Context
+---@return Priorities -- Returns the list of priorities from highest to lowest
+local function bucket_get_priorities_rev(ctx)
+    local priorities_key = ctx.priorities_key;
+    local result = redis.call("ZRANGE", priorities_key, 0, -1, "REV");
+
+    ---@type Priorities
+    local priorities = {};
+    for _, priority in ipairs(result) do
+        priorities[#priorities + 1] = priority;
+    end
+
+    return priorities;
+end
+
+---@param ctx Context
 ---@return string -- Returns the list of priorities from lowest to highest
 local function bucket_get_lowest_priority(ctx)
     local priorities_key = ctx.priorities_key;
     return redis.call("ZRANGE", priorities_key, 0, 0)[1];
 end
 
+---@param ctx Context
+---@return StrategyConfig -- Returns the list of priorities from lowest to highest
+local function bucket_get_strategy_config(ctx)
+    local strategy_config_raw = redis.call("HGET", ctx.bucket_key, "strategy_config");
+    return cjson.decode(strategy_config_raw);
+end
 
 return {
-    init = bucket_init,
     get_leases = bucket_get_leases,
     get_expired_leases = bucket_get_expired_leases,
     get_dimensions = bucket_get_dimensions,
@@ -182,4 +160,6 @@ return {
     build_ticket_signal_key = bucket_build_ticket_signal_key,
     get_tickets = bucket_get_tickets,
     remove_expired_leases = bucket_remove_expired_leases,
+    get_priorities_rev = bucket_get_priorities_rev,
+    bucket_get_strategy_config = bucket_get_strategy_config,
 }
