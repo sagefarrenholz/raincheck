@@ -20,9 +20,7 @@
 
 ---@class Context
 ---@field bucket_key string -- bucket key used for hset containing dimensions and current strategy config
----@field queue_keys string[] -- zseet keys for the working queues
 ---@field leases_key string -- zset key for the working leases
----@field signal_key string -- key for the working signal
 ---@field tickets_key string -- hset key for the working tickets
 ---@field priorities_key string -- zset key for the working priorities
 ---@field now_ms number -- current timestamp in milliseconds since epoch

@@ -3,7 +3,7 @@
   "type": "module",
   "packageManager": "yarn@4.4.1",
   "scripts": {
-    "build": "luabundler bundle src/lib/raincheck.lua -p \"src/?.lua\" -o dist/raincheck.lua",
+    "build": "luabundler bundle src/lib/raincheck.lua -i -p \"src/?.lua\" -o dist/raincheck.lua",
     "test": "yarn run vitest run tests/"
   },
   "devDependencies": {

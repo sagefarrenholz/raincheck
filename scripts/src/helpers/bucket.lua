@@ -143,9 +143,12 @@ local function bucket_get_lowest_priority(ctx)
 end
 
 ---@param ctx Context
----@return StrategyConfig -- Returns the list of priorities from lowest to highest
+---@return StrategyConfig? -- Returns the list of priorities from lowest to highest
 local function bucket_get_strategy_config(ctx)
     local strategy_config_raw = redis.call("HGET", ctx.bucket_key, "strategy_config");
+    if not strategy_config_raw then
+        return nil; -- or fall back to ctx.config
+    end
     return cjson.decode(strategy_config_raw);
 end
 

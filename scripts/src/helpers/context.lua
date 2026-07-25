@@ -1,34 +1,20 @@
+-- Every bucket key is derived from the bucket key (keys[1]), so callers pass a
+-- single key and all derived keys share the bucket's hash slot in cluster mode
 ---@param args string[]
 ---@return Context
 local function context_init(keys, args)
     local bucket_key = keys[1];
-    local leases_key = keys[2];
-    local signal_key = keys[3];
-    local tickets_key = keys[4];
-    local priorities_key = keys[5];
-
-    ---@type string[]
-    local queue_keys = {};
-    ---@type string[]
-    local queue_counter_keys = {};
-    for i = 6, #keys, 2 do
-        queue_keys[#queue_keys + 1] = keys[i];
-        queue_counter_keys[#queue_counter_keys + 1] = keys[i + 1];
-    end
 
     local now = args[1];    -- current timestamp in milliseconds since epoch
     local config = args[2]; -- raincheck config
 
     return {
-        now = tonumber(now),
+        now_ms = tonumber(now),
         config = cjson.decode(config),
         bucket_key = bucket_key,
-        queue_keys = queue_keys,
-        queue_counter_keys = queue_counter_keys,
-        leases_key = leases_key,
-        signal_key = signal_key,
-        tickets_key = tickets_key,
-        priorities_key = priorities_key,
+        leases_key = bucket_key .. ":leases",
+        tickets_key = bucket_key .. ":tickets",
+        priorities_key = bucket_key .. ":priorities",
         keys = keys,
         args = args,
     };

@@ -40,7 +40,7 @@ local __bundle_require, __bundle_loaded, __bundle_register, __bundle_modules = (
 	end
 
 	return require, loaded, register, modules
-end)(require)
+end)(nil)
 __bundle_register("__root", function(require, _LOADED, __bundle_register, __bundle_modules)
 local context = require("helpers.context");
 local coordinate = require("helpers.coordinator")
@@ -48,7 +48,7 @@ local bucket = require("helpers.bucket")
 
 -- Attempt to acquire tokens (cost) from each dimension
 -- If any dimension is unable to acquire tokens, a waiting position is added to the respective lane (queue)
----@param keys string[] (bucket_key, leases_key, signal_key, tickets_key, priorities_key, queue_keys, queue_counter_keys...)
+---@param keys string[] (bucket_key)
 ---@param args string[] (now, raincheck_config, tid, cost?, priority?)
 local function acquire(keys, args)
     local ctx = context.init(keys, args); -- create the context for the request
@@ -70,7 +70,7 @@ end
 
 -- Runs the same initial logic as acquire, but rather than enqueuing at the back
 -- it targets one specific ticket given by the
----@param keys string[] (bucket_key, leases_key, signal_key, tickets_key, priorities_key, queue_keys, queue_counter_keys...)
+---@param keys string[] (bucket_key)
 ---@param args string[] (now, raincheck_config, tid)
 local function resume(keys, args)
     local ctx = context.init(keys, args); -- create the context for the request
@@ -82,18 +82,28 @@ local function resume(keys, args)
     return coordinate.coordinate(ctx, tid);
 end
 
--- Manually register an identity (e.g. an api-key, api account, etc) and its associated rate limit tier
+-- Establish a bucket atomically: register its identity (e.g. an api-key, api account, etc)
+-- with its strategy config, and set its priorities and their levels
 ---@param keys string[] (bucket_key)
----@param args string[] (strategy_config)
-local function identify(keys, args)
+---@param args string[] (strategy_config, priorities) -- priorities is a json array of {name, level}
+local function configure(keys, args)
     local bucket_key = keys[1];
+    local priorities_key = bucket_key .. ":priorities";
     local strategy_config = args[1];
-    redis.call("HSET", bucket_key, "strategy", strategy_config);
+    local priorities = cjson.decode(args[2]);
+
+    redis.call("HSET", bucket_key, "strategy_config", strategy_config);
+
+    -- Replace the priority set wholesale so configure is idempotent and authoritative
+    redis.call("DEL", priorities_key);
+    for _, priority in ipairs(priorities) do
+        redis.call("ZADD", priorities_key, priority.level, priority.name);
+    end
 end
 
 -- For analytics / debugging
 -- Fetch the bucket state for given key
----@param keys string[] (dimensions_key, leases_key, signal_key, tickets_key, priorities_key, queue_keys, queue_counter_keys...)
+---@param keys string[] (bucket_key)
 local function fetch(keys, args)
     local ctx = context.init(keys, args); -- create the context for the request
     local dimensions = bucket.get_dimensions(ctx);
@@ -102,32 +112,50 @@ local function fetch(keys, args)
     local tickets = bucket.get_tickets(ctx);
     local strategy_config = bucket.bucket_get_strategy_config(ctx);
 
+    -- Every key derived from the bucket key, echoed back for completeness
+    local derived_keys = {
+        bucket = ctx.bucket_key,
+        leases = ctx.leases_key,
+        tickets = ctx.tickets_key,
+        priorities = ctx.priorities_key,
+        queues = {},
+        queue_counters = {},
+        signals = {},
+    }
+
     local queues = {}
     for _, next_priority in ipairs(priorities_high_to_low) do
         local queue_key = bucket.build_queue_key(ctx.bucket_key, next_priority);
         local queue_counter_key = bucket.build_queue_counter_key(ctx.bucket_key, next_priority);
+        derived_keys.queues[next_priority] = queue_key;
+        derived_keys.queue_counters[next_priority] = queue_counter_key;
         -- sorted oldest (lowest score) to newest (highest score)
         local queue = redis.call("ZRANGE", queue_key, 0, -1);
-        local queue_counter = redis.call("GET", queue_counter_key);
+        local queue_counter = tonumber(redis.call("GET", queue_counter_key)) or 0;
         queues[next_priority] = {
             queue = queue,
             queue_counter = queue_counter
         }
     end
 
-    return {
+    for tid in pairs(tickets) do
+        derived_keys.signals[tid] = bucket.build_ticket_signal_key(ctx.bucket_key, tid);
+    end
+
+    return cjson.encode({
         dimensions = dimensions,
         priorities_high_to_low = priorities_high_to_low,
         leases = leases,
         tickets = tickets,
         strategy_config = strategy_config,
-        queues = queues
-    }
+        queues = queues,
+        keys = derived_keys
+    })
 end
 
 redis.register_function("acquire", acquire);
 redis.register_function("resume", resume);
-redis.register_function("identify", identify);
+redis.register_function("configure", configure);
 redis.register_function("fetch", fetch);
 
 end)
@@ -163,7 +191,6 @@ local function bucket_build_ticket_signal_key(bucket_key, tid)
     return bucket_key .. ":signal:" .. tid
 end
 
-
 ---@param ctx Context
 ---@return Dimensions
 local function bucket_get_dimensions(ctx)
@@ -179,7 +206,6 @@ local function bucket_get_dimensions(ctx)
     end
     return dimensions;
 end
-
 
 ---@param ctx Context
 ---@return Leases
@@ -279,12 +305,14 @@ local function bucket_get_lowest_priority(ctx)
 end
 
 ---@param ctx Context
----@return StrategyConfig -- Returns the list of priorities from lowest to highest
+---@return StrategyConfig? -- Returns the list of priorities from lowest to highest
 local function bucket_get_strategy_config(ctx)
     local strategy_config_raw = redis.call("HGET", ctx.bucket_key, "strategy_config");
+    if not strategy_config_raw then
+        return nil; -- or fall back to ctx.config
+    end
     return cjson.decode(strategy_config_raw);
 end
-
 
 return {
     get_leases = bucket_get_leases,
@@ -420,7 +448,7 @@ end
 local function fixed_window_save_state(ctx, dimension, state)
     local count_key = dimension .. ":count";
     local window_id_key = dimension .. ":window_id";
-    redis.call("HSET", ctx.dimensions_key, count_key, state.count, window_id_key, state.window_id);
+    redis.call("HSET", ctx.bucket_key, count_key, state.count, window_id_key, state.window_id);
 end
 
 ---@type StrategyHandler
@@ -647,37 +675,23 @@ return {
 
 end)
 __bundle_register("helpers.context", function(require, _LOADED, __bundle_register, __bundle_modules)
+-- Every bucket key is derived from the bucket key (keys[1]), so callers pass a
+-- single key and all derived keys share the bucket's hash slot in cluster mode
 ---@param args string[]
 ---@return Context
 local function context_init(keys, args)
     local bucket_key = keys[1];
-    local leases_key = keys[2];
-    local signal_key = keys[3];
-    local tickets_key = keys[4];
-    local priorities_key = keys[5];
-
-    ---@type string[]
-    local queue_keys = {};
-    ---@type string[]
-    local queue_counter_keys = {};
-    for i = 6, #keys, 2 do
-        queue_keys[#queue_keys + 1] = keys[i];
-        queue_counter_keys[#queue_counter_keys + 1] = keys[i + 1];
-    end
 
     local now = args[1];    -- current timestamp in milliseconds since epoch
     local config = args[2]; -- raincheck config
 
     return {
-        now = tonumber(now),
+        now_ms = tonumber(now),
         config = cjson.decode(config),
         bucket_key = bucket_key,
-        queue_keys = queue_keys,
-        queue_counter_keys = queue_counter_keys,
-        leases_key = leases_key,
-        signal_key = signal_key,
-        tickets_key = tickets_key,
-        priorities_key = priorities_key,
+        leases_key = bucket_key .. ":leases",
+        tickets_key = bucket_key .. ":tickets",
+        priorities_key = bucket_key .. ":priorities",
         keys = keys,
         args = args,
     };
